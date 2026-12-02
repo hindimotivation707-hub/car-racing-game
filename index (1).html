@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Mountain Drive 3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:system-ui,Arial;color:#fff;touch-action:none}
+canvas{display:block;width:100vw;height:100dvh}
+#hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 2px 5px #000}
+.pill{background:#07131dcc;border:1px solid #ffffff35;border-radius:14px;padding:8px 12px;font-weight:700;backdrop-filter:blur(6px)}
+#help{position:fixed;top:65px;left:12px;font-size:12px;color:#fff;background:#07131d99;padding:6px 9px;border-radius:9px}
+#controls{position:fixed;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 20px}
+.group{display:flex;gap:12px;align-items:center}
+.ctrl{width:68px;height:68px;border-radius:50%;border:2px solid #ffffff9c;background:#07131dcc;color:white;font-size:25px;font-weight:900;box-shadow:0 5px 15px #0008;touch-action:none}
+.ctrl:active{background:#e98b24}
+.pedal{width:64px;height:76px;border-radius:18px;font-size:13px;background:#163a4ddd}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#06121c99,#06121ccc)}
+.panel{text-align:center;background:#07131de8;border:1px solid #ffffff44;border-radius:22px;padding:24px;width:min(88vw,360px);box-shadow:0 15px 50px #0009}
+.panel h1{margin:0 0 8px;font-size:27px}.panel p{color:#c9d8df;font-size:14px;line-height:1.5}
+#go{border:0;border-radius:14px;background:linear-gradient(135deg,#ffb23f,#e65b20);padding:13px 30px;font-weight:900;font-size:17px;color:#201308}
+#msg{position:fixed;top:42%;width:100%;text-align:center;font-size:24px;font-weight:900;text-shadow:0 3px 8px #000;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><div class="pill">🏁 MOUNTAIN DRIVE</div><div class="pill"><span id="speed">0</span> km/h</div><div class="pill">⭐ <span id="score">0</span></div></div>
+<div id="help">मोबाइल: ◀ ▶ मोड़ें · GAS तेज़ · BRAKE धीमा</div>
+<div id="msg"></div>
+<div id="controls">
+ <div class="group"><button class="ctrl" id="left">◀</button><button class="ctrl" id="right">▶</button></div>
+ <div class="group"><button class="ctrl pedal" id="brake">BRAKE</button><button class="ctrl pedal" id="gas">GAS</button></div>
+</div>
+<div id="start"><div class="panel"><h1>🏔️ Mountain Drive 3D</h1><p>घुमावदार पहाड़ी सड़क पर कार चलाएँ। रास्ते के पत्थरों से बचें और अपनी स्पीड संभालें।</p><button id="go">गेम शुरू करें ▶</button></div></div>
+<script>
+(()=> {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W,H,dpr,player=0,speed=0,distance=0,score=0,playing=false,crash=0,roadCurve=0,shake=0;
+const keys={left:false,right:false,gas:false,brake:false};
+let objects=[];
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function bind(id,key){let b=document.getElementById(id);['pointerdown'].forEach(e=>b.addEventListener(e,ev=>{ev.preventDefault();keys[key]=true;b.setPointerCapture(ev.pointerId)}));['pointerup','pointercancel','lostpointercapture'].forEach(e=>b.addEventListener(e,()=>keys[key]=false))}
+bind('left','left');bind('right','right');bind('gas','gas');bind('brake','brake');
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=true;if(e.key==='ArrowRight'||e.key==='d')keys.right=true;if(e.key==='ArrowUp'||e.key==='w')keys.gas=true;if(e.key==='ArrowDown'||e.key==='s')keys.brake=true});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;if(e.key==='ArrowRight'||e.key==='d')keys.right=false;if(e.key==='ArrowUp'||e.key==='w')keys.gas=false;if(e.key==='ArrowDown'||e.key==='s')keys.brake=false});
+document.getElementById('go').onclick=()=>{document.getElementById('start').style.display='none';playing=true;last=performance.now();requestAnimationFrame(loop)};
+function poly(points,color){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(...points[0]);for(let p of points.slice(1))ctx.lineTo(...p);ctx.closePath();ctx.fill()}
+function line(x1,y1,x2,y2,color,width=2){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()}
+function hill(y,color,amp,phase){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,H*.56);for(let x=0;x<=W;x+=8){let yy=y+Math.sin(x*.008+phase)*amp+Math.sin(x*.019+phase*2)*amp*.25;ctx.lineTo(x,yy)}ctx.lineTo(W,H*.7);ctx.lineTo(0,H*.7);ctx.fill()}
+function project(z){let t=1-z;return {y:H*.43+t*t*H*.65, half:W*(.035+t*.47), center:W/2+Math.sin(distance*.00055+z*3.8)*W*.16*(t+.15)-player*W*.23*t}}
+function scenery(){let sky=ctx.createLinearGradient(0,0,0,H*.65);sky.addColorStop(0,'#4c9ed0');sky.addColorStop(.58,'#c6e5e8');sky.addColorStop(1,'#e9d8a9');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+hill(H*.19,'#607d83',H*.075,1.2);hill(H*.26,'#3d6662',H*.09,2.8);
+let sun=ctx.createRadialGradient(W*.78,H*.14,2,W*.78,H*.14,75);sun.addColorStop(0,'#fff7c4');sun.addColorStop(1,'#fff7c400');ctx.fillStyle=sun;ctx.fillRect(W*.68,H*.04,150,150);
+ctx.fillStyle='#456b39';ctx.fillRect(0,H*.45,W,H*.55);
+}
+function drawRoad(){
+for(let i=0;i<70;i++){let z=i/70,p=project(z),p2=project(Math.min(1,(i+1)/70));let alt=(Math.floor((distance/45)+i)%2);poly([[p.center-p.half,p.y],[p.center+p.half,p.y],[p2.center+p2.half,p2.y],[p2.center-p2.half,p2.y]],alt?'#4a4d4a':'#555957');
+let edge=p.half*.09;poly([[p.center-p.half-edge,p.y],[p.center-p.half,p.y],[p2.center-p2.half,p2.y],[p2.center-p2.half-edge,p2.y]],alt?'#e7e5d9':'#c94738');poly([[p.center+p.half,p.y],[p.center+p.half+edge,p.y],[p2.center+p2.half+edge,p2.y],[p2.center+p2.half,p2.y]],alt?'#e7e5d9':'#c94738');
+if(i%5===0){let x=p.center,y=p.y,ww=Math.max(1,p.half*.012);line(x,y,x,y-(p.y-p2.y)*.45,'#f4efcf',ww)}
+}
+}
+function tree(x,y,s){ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.fillStyle='#493c2c';ctx.fillRect(-3,-25,6,28);poly([[-19,-20],[0,-57],[19,-20]],'#1c4935');poly([[-15,-36],[0,-70],[15,-36]],'#286044');ctx.restore()}
+function drawScenery(){for(let i=0;i<18;i++){let z=(i/18+.13)%1,p=project(z),side=i%2?-1:1;tree(p.center+side*(p.half+25+z*65),p.y,0.22+z*.9)}}
+function car(x,y,scale){ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,8,43,12,0,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#171b20';ctx.fillRect(-38,-8,12,28);ctx.fillRect(26,-8,12,28);
+let g=ctx.createLinearGradient(-30,-45,30,15);g.addColorStop(0,'#ffcf62');g.addColorStop(.45,'#ed7025');g.addColorStop(1,'#9d2d16');
+poly([[-30,12],[-34,-10],[-24,-39],[-14,-48],[14,-48],[25,-37],[34,-9],[30,12]],g);
+poly([[-19,-37],[-12,-45],[12,-45],[20,-36],[17,-19],[-17,-19]],'#9bc6d0');line(-15,-18,15,-18,'#ffe2a4',2);
+ctx.fillStyle='#fff4be';ctx.fillRect(-28,-10,9,5);ctx.fillRect(19,-10,9,5);ctx.fillStyle='#7b1010';ctx.fillRect(-25,6,9,4);ctx.fillRect(16,6,9,4);
+ctx.restore()}
+function rock(z,side){let p=project(z),x=p.center+side*p.half*.64,y=p.y;let s=.18+z*.8;ctx.save();ctx.translate(x,y);ctx.scale(s,s);poly([[-17,0],[-10,-21],[4,-27],[20,-9],[17,0]],'#77766e');poly([[-10,-21],[4,-27],[8,-12],[-2,-9]],'#a5a49a');ctx.restore()}
+function drawObjects(){for(let o of objects){rock(o.z,o.side)}}
+function loop(now){if(!playing)return;let dt=Math.min((now-last)/16.67,2);last=now;
+if(keys.gas)speed=Math.min(190,speed+1.15*dt);else speed=Math.max(0,speed-.25*dt);if(keys.brake)speed=Math.max(0,speed-2.2*dt);
+if(keys.left)player=Math.max(-1.15,player-.045*dt*(.7+speed/100));if(keys.right)player=Math.min(1.15,player+.045*dt*(.7+speed/100));
+distance+=speed*dt*.75;score=Math.floor(distance/12);
+if(Math.random()<.018+speed/18000)objects.push({z:0,side:Math.random()<.5?-1:1});
+objects.forEach(o=>o.z+=dt*(.003+speed/25000));objects=objects.filter(o=>o.z<1.05);
+scenery();drawRoad();drawScenery();drawObjects();
+let off=Math.abs(player);if(off>1.0){speed=Math.max(0,speed-.8*dt);document.getElementById('msg').textContent='सड़क पर वापस आएँ!'}else document.getElementById('msg').textContent='';
+let near=objects.find(o=>o.z>.91&&o.z<.99&&Math.abs(player-o.side*.64)<.25);if(near){speed=Math.max(0,speed-35);objects=objects.filter(o=>o!==near);document.getElementById('msg').textContent='ध्यान से चलाएँ!'}
+car(W/2+player*W*.25,H*.86,Math.min(1.15,W/390));
+document.getElementById('speed').textContent=Math.round(speed);document.getElementById('score').textContent=score;
+requestAnimationFrame(loop)}
+let last=0;
+})();
+</script></body></html>
